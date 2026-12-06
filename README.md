@@ -56,3 +56,20 @@ Callers pin **`@v1`** (moving major tag). Rationale over the alternatives:
   PR path — merge it in the UI.
 - `on: schedule` must live in the caller: a schedule in the shared repo
   would run in the shared repo's context, not the fork's.
+
+## Full automation: `UPSTREAM_SYNC_PAT` (optional)
+
+Out of the box the bot pushes with `GITHUB_TOKEN`, which GitHub refuses
+whenever a merge touches `.github/workflows/*` (App tokens can't update
+workflow files, and `workflows: write` is not a valid token permission —
+the parser 422s it). Those runs fail red with manual-merge instructions.
+
+For unattended sync of those too, add a PAT to each fork
+(Settings > Secrets and variables > Actions > New repository secret):
+
+- Name: `UPSTREAM_SYNC_PAT`
+- Scope: `workflow` (covers the push; classic PAT, longest expiry you
+  tolerate — note the rotation date somewhere you will see it)
+
+No caller change needed (`secrets: inherit` already passes it through).
+Without the secret everything else works exactly as before.

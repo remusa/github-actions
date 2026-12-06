@@ -29,6 +29,13 @@ name: Sync upstream (reusable)
 # possible, merge commit when the fork has its own commits) and push.
 # On conflict the merge is aborted and an `upstream-sync` branch + PR is
 # opened instead, so a human resolves it.
+#
+# Pushes use UPSTREAM_SYNC_PAT when a caller defines it (a PAT with the
+# `workflow` scope), else GITHUB_TOKEN. The PAT is what lets a merge that
+# touches workflow files land unattended: an App token is refused those
+# pushes. Without the secret, such merges fail red with instructions.
+# Callers already pass `secrets: inherit`, so no caller change is needed —
+# just add the secret to each fork (Settings > Secrets > Actions).
 
 on:
   workflow_call:
@@ -42,6 +49,10 @@ on:
         required: false
         default: ""
         type: string
+    secrets:
+      UPSTREAM_SYNC_PAT:
+        description: "PAT with `workflow` scope for pushes; falls back to GITHUB_TOKEN"
+        required: false
 
 jobs:
   sync:
@@ -50,10 +61,10 @@ jobs:
       contents: write
       pull-requests: write
     # NOTE: there is deliberately no `workflows: write` here. GitHub's
-    # workflow parser rejects that key, and an App token (GITHUB_TOKEN)
-    # cannot push workflow-file changes anyway. When a clean merge touches
-    # a workflow file the push below is refused, and the run falls back to
-    # the `upstream-sync` PR path so a human merges it in the UI.
+    # workflow parser rejects that key (HTTP 422 on dispatch, 2026-12-06),
+    # and an App token (GITHUB_TOKEN) cannot push workflow-file changes
+    # anyway. Pushes go through UPSTREAM_SYNC_PAT when set, else the
+    # App token; a refused push fails red with instructions.
     steps:
       - uses: actions/checkout@v7
         with:
@@ -89,38 +100,57 @@ jobs:
         if: steps.merge.outputs.status == 'merged'
         env:
           BRANCH: ${{ inputs.branch || github.event.repository.default_branch }}
+          SYNC_PAT: ${{ secrets.UPSTREAM_SYNC_PAT }}
+          REPO: ${{ github.repository }}
         run: |
-          if git push origin HEAD:"$BRANCH"; then
+          if [ -n "$SYNC_PAT" ]; then
+            DEST="https://x-access-token:$SYNC_PAT@github.com/$REPO.git"
+          else
+            DEST="origin"
+          fi
+          if git push "$DEST" HEAD:"$BRANCH"; then
             echo "status=pushed" >> "$GITHUB_OUTPUT"
           else
-            # Usually the App-token workflow-file refusal: the merge is
-            # good, only the push is blocked. Fall through to the PR path.
             echo "status=pushfailed" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Open PR on conflict or blocked push
         if: steps.merge.outputs.status == 'conflict' || steps.push.outputs.status == 'pushfailed'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.UPSTREAM_SYNC_PAT || secrets.GITHUB_TOKEN }}
           BRANCH: ${{ inputs.branch || github.event.repository.default_branch }}
           PUSH_STATUS: ${{ steps.push.outputs.status }}
+          SYNC_PAT: ${{ secrets.UPSTREAM_SYNC_PAT }}
+          REPO: ${{ github.repository }}
         run: |
+          if [ -n "$SYNC_PAT" ]; then
+            DEST="https://x-access-token:$SYNC_PAT@github.com/$REPO.git"
+          else
+            DEST="origin"
+          fi
           git switch -c upstream-sync
           git merge --no-edit FETCH_HEAD || true
           git add -A
           git commit -m "chore: merge upstream (needs attention)" || true
-          git push -f origin upstream-sync
-          if [ "$PUSH_STATUS" = "pushfailed" ]; then
-            REASON="The merge itself was clean, but the push was refused (upstream touched workflow files, which an App token cannot update) — merge this PR in the UI."
-          else
-            REASON="Automatic merge of upstream hit conflicts. Resolve locally:"
-          fi
-          gh pr create --base "$BRANCH" --head upstream-sync \
-            --title "Sync with upstream (needs attention)" \
-            --body "$REASON
+          if git push -f "$DEST" upstream-sync; then
+            if [ "$PUSH_STATUS" = "pushfailed" ]; then
+              REASON="The merge itself was clean, but the direct push was refused (upstream touched workflow files, which an App token cannot update) — merge this PR in the UI."
+            else
+              REASON="Automatic merge of upstream hit conflicts. Resolve locally:"
+            fi
+            gh pr create --base "$BRANCH" --head upstream-sync \
+              --title "Sync with upstream (needs attention)" \
+              --body "$REASON
           \`\`\`
           git fetch origin upstream-sync
           git switch upstream-sync
           # fix the conflict markers, then
           git commit -am resolve && git push
           \`\`\`" || echo "PR already open"
+          else
+            echo "::error::Push refused and no UPSTREAM_SYNC_PAT with \`workflow\` scope is set on this fork. Merge it by hand:"
+            echo "  git clone ssh://git@github.com/$REPO.git && cd $(basename $REPO)"
+            echo "  git remote add upstream ${{ inputs.upstream }} && git fetch upstream $BRANCH"
+            echo "  git merge --no-edit FETCH_HEAD && git push origin HEAD:$BRANCH"
+            exit 1
+          fi
