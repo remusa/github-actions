@@ -1,0 +1,54 @@
+# github-actions
+
+Shared reusable GitHub Actions workflows for remusa forks.
+
+## Workflows
+
+### `sync-upstream.yml` — fork upstream auto-sync
+
+Merges an upstream repo's branch into the calling fork daily (plus manual
+`workflow_dispatch`). Noop when up to date; direct push on a clean merge;
+`upstream-sync` branch + PR when the merge conflicts. See the header comment
+in the workflow file for the caller snippet.
+
+Callers pin **`@v1`** (moving major tag). Rationale over the alternatives:
+
+- `@main`: zero toil, but every commit to this repo runs unattended at
+  05:00 UTC across all forks. One bad scriptlet breaks every fork's sync
+  until someone notices.
+- SHA pin: immutable, but every fix means bumping N callers.
+- `@v1`: one deliberate release step (test, tag, move `v1`), near-zero
+  caller toil, and any caller can hold back on `v1.0.0` if needed.
+
+## Releasing
+
+1. Change on a branch, push, and point **one** fork's caller at the branch
+   ref temporarily (`uses: .../sync-upstream.yml@<branch>`).
+2. `gh workflow run sync-upstream.yml --repo remusa/<pilot-fork>` and
+   confirm green.
+3. Point the pilot back at `@v1`, merge here, then tag:
+   `git tag -a v1.X.Y -m ... && git push origin v1.X.Y && git tag -f v1 && git push -f origin v1`.
+
+## Callers
+
+| Fork | Upstream |
+|---|---|
+| `remusa/bookorbit-android` | `deranjer/bookorbit-android` |
+| `remusa/CrossInk-Bookorbit` | `agosez/CrossInk-Bookorbit` |
+| `remusa/nebulos` | `afbrh/nebulos` |
+| `remusa/netbird` | `netbirdio/netbird` |
+| `remusa/opgginc-homebrew-tap` | `opgginc/homebrew-tap` |
+| `remusa/pythonscad` | `pythonscad/pythonscad` |
+| `remusa/windisplay` | `zpix1/windisplay` |
+| `remusa/zmk-config-totem` | `GEIGEIGEIST/zmk-config-totem` |
+
+(`remusa/opencode-bar` excluded: archived, schedules never run there.)
+
+## Gotchas (learned 2026-11-25, still true)
+
+- Workflow files must be added via **git push over SSH**, not the contents
+  API — the OAuth token lacks `workflow` scope.
+- The caller's `permissions:` block (`contents: write`, `pull-requests: write`)
+  is what elevates `GITHUB_TOKEN`; it cannot live in the reusable workflow.
+- `on: schedule` must live in the caller: a schedule in the shared repo
+  would run in the shared repo's context, not the fork's.
