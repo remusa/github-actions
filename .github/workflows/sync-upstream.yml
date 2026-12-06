@@ -15,6 +15,7 @@ name: Sync upstream (reusable)
 #   permissions:
 #     contents: write
 #     pull-requests: write
+#     workflows: write
 #   jobs:
 #     sync:
 #       uses: remusa/github-actions/.github/workflows/sync-upstream.yml@v1
@@ -49,6 +50,10 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      # Needed when the upstream merge itself touches workflow files:
+      # GitHub rejects an App-token push that creates/updates a workflow
+      # without this scope (seen on pythonscad 2026-12-06, beautify.yml).
+      workflows: write
     steps:
       - uses: actions/checkout@v7
         with:

@@ -48,7 +48,9 @@ Callers pin **`@v1`** (moving major tag). Rationale over the alternatives:
 
 - Workflow files must be added via **git push over SSH**, not the contents
   API — the OAuth token lacks `workflow` scope.
-- The caller's `permissions:` block (`contents: write`, `pull-requests: write`)
-  is what elevates `GITHUB_TOKEN`; it cannot live in the reusable workflow.
+- The caller's `permissions:` block (`contents: write`, `pull-requests: write`,
+  `workflows: write`) is what elevates `GITHUB_TOKEN`; it cannot live in the
+  reusable workflow. `workflows: write` matters as soon as an upstream merge
+  touches a workflow file, otherwise the push is rejected.
 - `on: schedule` must live in the caller: a schedule in the shared repo
   would run in the shared repo's context, not the fork's.
