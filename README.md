@@ -57,6 +57,18 @@ Callers pin **`@v1`** (moving major tag). Rationale over the alternatives:
 - `on: schedule` must live in the caller: a schedule in the shared repo
   would run in the shared repo's context, not the fork's.
 
+## Why PR creation lives in the caller (learned 2026-12-07)
+
+`gh pr create` with `GITHUB_TOKEN` works in a caller workflow but is refused
+(`Resource not accessible by integration`) inside the cross-repo reusable
+workflow — proven by direct A/B on remusa/windisplay. So the reusable job
+only merges + pushes (both fine on the token or PAT) and reports
+`result`/`reason` outputs; each caller has a small `notify` job that opens
+the PR. See the caller example in the workflow header. The repo also needs
+Settings > Actions > allow GitHub Actions to create and approve pull
+requests (`can_approve_pull_request_reviews`, API-settable, now true on
+all forks) — without it even the caller-side create is refused.
+
 ## Full automation: `UPSTREAM_SYNC_PAT` (optional)
 
 Out of the box the bot pushes with `GITHUB_TOKEN`, which GitHub refuses
