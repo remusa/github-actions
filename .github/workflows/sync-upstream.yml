@@ -65,6 +65,13 @@ on:
       UPSTREAM_SYNC_PAT:
         description: "PAT with `workflow` scope for pushes; falls back to GITHUB_TOKEN"
         required: false
+    outputs:
+      result:
+        description: "noop | pushed | needs_pr"
+        value: ${{ jobs.sync.outputs.result }}
+      reason:
+        description: "conflict | pushfailed"
+        value: ${{ jobs.sync.outputs.reason }}
 
 jobs:
   sync:
